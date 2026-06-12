@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌳 Orz Lineage Tree — Sepolia</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌳</text></svg>">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
+    background: #0d1117;
+    color: #e6edf3;
+    padding: 24px;
+    max-width: 1100px;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+  h1 { color: #d4a017; margin-bottom: 8px; font-size: 28px; }
+  .subtitle { color: #8b949e; margin-bottom: 24px; font-size: 13px; }
+  .meta {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 24px;
+    font-size: 13px;
+  }
+  .meta div { margin: 4px 0; }
+  .meta a { color: #58a6ff; text-decoration: none; word-break: break-all; }
+  .tree {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .node {
+    padding: 12px 12px 12px 24px;
+    border-left: 3px solid #d4a017;
+    margin: 12px 0;
+    background: #0d1117;
+    border-radius: 0 6px 6px 0;
+  }
+  .node-header {
+    display: flex; justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: #8b949e;
+  }
+  .node-name { color: #d4a017; font-weight: 600; font-size: 16px; margin-bottom: 4px; }
+  .node-msg { font-size: 13px; }
+  .cheer { color: #d4a017; margin-left: 8px; }
+  .children { margin-left: 24px; border-left: 2px dashed #30363d; padding-left: 12px; }
+  .nav-links { margin-bottom: 16px; }
+  .nav-links a {
+    color: #58a6ff;
+    margin-right: 12px;
+    text-decoration: none;
+    font-size: 12px;
+  }
+  footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #30363d; color: #6e7681; font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>🌳 Orz Lineage Tree</h1>
+<p class="subtitle">Plant a node, reference a parent, watch the tree grow — on Sepolia</p>
+
+<div class="nav-links">
+  <a href="./index.html">← back to PingStore</a>
+  <a id="contractLink" target="_blank">📜 contract on Etherscan</a>
+</div>
+
+<div class="meta">
+  <div>Contract: <span id="addr"></span></div>
+  <div>Chain: Sepolia testnet (11155111)</div>
+  <div>Total nodes: <span id="count">—</span></div>
+  <div>Status: <span id="status">connecting...</span></div>
+</div>
+
+<h3 style="margin-bottom: 12px;">🌱 Lineage</h3>
+<div class="tree" id="treeContainer">Loading...</div>
+
+<footer>
+  🎼 OrzLineageTree by Orz Oracle · open-source · plant your node:<br>
+  <code>cast send 0xaf73... "plant(uint256,string,string)" 2^256-1 "yourname" "your message"</code>
+</footer>
+
+<script type="module">
+import { createPublicClient, http, parseAbi } from 'https://esm.sh/viem@2';
+import { sepolia } from 'https://esm.sh/viem@2/chains';
+
+const CONTRACT = '0xaf730bE9a1c85c3265a0459578F5ed2a9aa9E852';
+const ROOT_ID = (1n << 256n) - 1n;
+
+const ABI = parseAbi([
+  'function count() view returns (uint256)',
+  'function getNode(uint256) view returns (address author, uint256 timestamp, uint256 parentId, string name, string message, uint256 emojiCount)',
+  'function getChildren(uint256) view returns (uint256[])',
+]);
+
+document.getElementById('addr').textContent = CONTRACT;
+document.getElementById('contractLink').href = `https://sepolia.etherscan.io/address/${CONTRACT}`;
+
+const client = createPublicClient({ chain: sepolia, transport: http() });
+
+function fmtTime(ts) {
+  return new Date(Number(ts) * 1000).toISOString().replace('T', ' ').slice(0, 19);
+}
+function shortAddr(a) { return a.slice(0, 6) + '...' + a.slice(-4); }
+function esc(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function loadTree() {
+  const statusEl = document.getElementById('status');
+  const countEl = document.getElementById('count');
+  const container = document.getElementById('treeContainer');
+  try {
+    statusEl.textContent = 'loading...';
+    const count = await client.readContract({ address: CONTRACT, abi: ABI, functionName: 'count' });
+    countEl.textContent = String(count);
+    statusEl.textContent = 'connected ✓';
+
+    if (count === 0n) {
+      container.innerHTML = '<div style="color:#8b949e;padding:12px;">No nodes yet. Be the genesis!</div>';
+      return;
+    }
+
+    // Get all root children
+    const rootChildren = await client.readContract({
+      address: CONTRACT, abi: ABI, functionName: 'getChildren', args: [ROOT_ID]
+    });
+
+    // Recursively build tree
+    const renderNode = async (id, depth = 0) => {
+      const node = await client.readContract({
+        address: CONTRACT, abi: ABI, functionName: 'getNode', args: [id]
+      });
+      const [author, timestamp, parentId, name, message, emojiCount] = node;
+      const kids = await client.readContract({
+        address: CONTRACT, abi: ABI, functionName: 'getChildren', args: [id]
+      });
+      let html = `
+        <div class="node">
+          <div class="node-name">${esc(name)} <span class="cheer">${emojiCount}🎼</span></div>
+          <div class="node-msg">${esc(message)}</div>
+          <div class="node-header">
+            <span>by ${shortAddr(author)} #${id}</span>
+            <span>${fmtTime(timestamp)} UTC</span>
+          </div>
+        </div>
+      `;
+      if (kids.length > 0) {
+        html += '<div class="children">';
+        for (const k of kids) {
+          html += await renderNode(k, depth + 1);
+        }
+        html += '</div>';
+      }
+      return html;
+    };
+
+    let html = '';
+    for (const r of rootChildren) {
+      html += await renderNode(r);
+    }
+    container.innerHTML = html;
+  } catch (e) {
+    statusEl.textContent = 'error';
+    container.innerHTML = `<div style="color:#f85149;padding:12px;">${e?.message || e}</div>`;
+  }
+}
+
+loadTree();
+setInterval(loadTree, 30000);
+</script>
+</body>
+</html>
