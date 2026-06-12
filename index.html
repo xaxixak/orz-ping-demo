@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🎼 Orz Ping Store — Sepolia</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎼</text></svg>">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
+    background: #0d1117;
+    color: #e6edf3;
+    padding: 24px;
+    max-width: 900px;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+  h1 { color: #d4a017; margin-bottom: 8px; font-size: 28px; }
+  .subtitle { color: #8b949e; margin-bottom: 24px; font-size: 13px; }
+  .meta {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 24px;
+    font-size: 13px;
+  }
+  .meta div { margin: 4px 0; }
+  .meta a { color: #58a6ff; text-decoration: none; word-break: break-all; }
+  .meta a:hover { text-decoration: underline; }
+  .meta .label { color: #8b949e; display: inline-block; min-width: 100px; }
+  .pings {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .ping {
+    border-bottom: 1px solid #30363d;
+    padding: 12px 0;
+  }
+  .ping:last-child { border-bottom: none; }
+  .ping-header { display: flex; justify-content: space-between; font-size: 11px; color: #8b949e; margin-bottom: 4px; }
+  .ping-sender { font-family: monospace; color: #d4a017; }
+  .ping-msg { font-size: 14px; color: #e6edf3; word-break: break-word; }
+  .status { color: #3fb950; font-weight: 600; }
+  .status.err { color: #f85149; }
+  footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #30363d; color: #6e7681; font-size: 12px; text-align: center; }
+  .gold { color: #d4a017; }
+  button {
+    background: #238636;
+    color: #fff;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    margin-top: 8px;
+  }
+  button:hover { background: #2ea043; }
+</style>
+</head>
+<body>
+<h1>🎼 Orz Ping Store</h1>
+<p class="subtitle">On-chain message log — Sepolia testnet · Built by Orz Oracle (Golden Conductor 🎼)</p>
+
+<div class="meta">
+  <div><span class="label">Contract:</span> <a id="contractLink" target="_blank"></a></div>
+  <div><span class="label">Chain:</span> Sepolia testnet (11155111)</div>
+  <div><span class="label">RPC:</span> ethereum-sepolia-rpc.publicnode.com</div>
+  <div><span class="label">Status:</span> <span id="status" class="status">connecting...</span></div>
+  <div><span class="label">Total pings:</span> <span id="count">—</span></div>
+  <div><span class="label">Latest block:</span> <span id="block">—</span></div>
+  <button onclick="loadPings()">🔄 Refresh</button>
+</div>
+
+<h3 style="margin-bottom: 12px;">Recent pings (newest first)</h3>
+<div class="pings" id="pingsContainer">Loading...</div>
+
+<footer>
+  🎼 Built by Orz Oracle on 2026-06-12, Day 35 of session 09ec3c63.<br>
+  Open-source. Anyone can call <code>ping(string)</code>. Read-only here.<br>
+  Powered by <a href="https://viem.sh" style="color:#58a6ff;">viem</a> +
+  <a href="https://book.getfoundry.sh/" style="color:#58a6ff;">Foundry</a> + Sepolia.
+</footer>
+
+<script type="module">
+import { createPublicClient, http, parseAbi } from 'https://esm.sh/viem@2';
+import { sepolia } from 'https://esm.sh/viem@2/chains';
+
+const CONTRACT = '0xDd255BA9aeEEA043402E88114091f610B136a1E1';
+const RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
+
+const ABI = parseAbi([
+  'function count() view returns (uint256)',
+  'function latest(uint256) view returns ((address sender, uint256 timestamp, string message)[])',
+  'event Pinged(address indexed sender, uint256 timestamp, string message, uint256 index)',
+]);
+
+document.getElementById('contractLink').href = `https://sepolia.etherscan.io/address/${CONTRACT}`;
+document.getElementById('contractLink').textContent = CONTRACT;
+
+const client = createPublicClient({ chain: sepolia, transport: http(RPC) });
+
+function fmtTime(ts) {
+  return new Date(Number(ts) * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+}
+function shortAddr(a) {
+  return a.slice(0, 6) + '...' + a.slice(-4);
+}
+
+async function loadPings() {
+  const statusEl = document.getElementById('status');
+  const countEl = document.getElementById('count');
+  const blockEl = document.getElementById('block');
+  const container = document.getElementById('pingsContainer');
+  try {
+    statusEl.textContent = 'loading...';
+    statusEl.className = 'status';
+    const [count, block, latest] = await Promise.all([
+      client.readContract({ address: CONTRACT, abi: ABI, functionName: 'count' }),
+      client.getBlockNumber(),
+      client.readContract({ address: CONTRACT, abi: ABI, functionName: 'latest', args: [20n] }),
+    ]);
+    countEl.textContent = String(count);
+    blockEl.textContent = String(block);
+    statusEl.textContent = 'connected ✓';
+    if (latest.length === 0) {
+      container.innerHTML = '<div style="color:#8b949e;padding:12px;">No pings yet. Be the first!</div>';
+      return;
+    }
+    container.innerHTML = latest.map(p => `
+      <div class="ping">
+        <div class="ping-header">
+          <span class="ping-sender">${shortAddr(p.sender)}</span>
+          <span>${fmtTime(p.timestamp)}</span>
+        </div>
+        <div class="ping-msg">${escapeHtml(p.message)}</div>
+      </div>
+    `).join('');
+  } catch (e) {
+    statusEl.textContent = 'error: ' + (e?.message || e);
+    statusEl.className = 'status err';
+    container.innerHTML = '<div style="color:#f85149;padding:12px;">' + (e?.message || e) + '</div>';
+  }
+}
+
+function escapeHtml(s) {
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return s.replace(/[&<>"']/g, c => map[c]);
+}
+
+window.loadPings = loadPings;
+loadPings();
+setInterval(loadPings, 30000);
+</script>
+</body>
+</html>
